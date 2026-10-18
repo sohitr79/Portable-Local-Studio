@@ -110,6 +110,23 @@ const MODEL_LIBRARY = [
 
 const FLUX_MODEL_LIBRARY = [
   {
+    group: "FLUX.1 Dev",
+    items: [
+      {
+        name: "FLUX.1-dev Q4_0",
+        filename: "flux1-dev-q4",
+        bundleId: "flux1-dev-q4",
+        format: "GGUF + FP8 encoders",
+        approxSize: "12.3 GB",
+        resolution: "Up to 1024x1024",
+        notes: "Higher-detail 12B model. Weights are licensed for non-commercial, non-production use; requires substantial RAM and generation time.",
+        url: "https://huggingface.co/black-forest-labs/FLUX.1-dev",
+        pageUrl: "https://huggingface.co/black-forest-labs/FLUX.1-dev",
+        recommendedTiers: ["High"],
+      },
+    ],
+  },
+  {
     group: "FLUX.3 Image Klein",
     items: [
       {
@@ -743,11 +760,18 @@ function ModelManager({
 
     if (model.bundleId) {
       const isFlux3Bundle = model.bundleId === "flux3-klein-q4";
+      const isFlux1DevBundle = model.bundleId === "flux1-dev-q4";
       const confirmed = await showConfirm({
-        title: isFlux3Bundle ? "Download FLUX.3 Image Klein?" : "Download FLUX.1-schnell?",
+        title: isFlux3Bundle
+          ? "Download FLUX.3 Image Klein?"
+          : isFlux1DevBundle
+            ? "Download FLUX.1-dev?"
+            : "Download FLUX.1-schnell?",
         message: isFlux3Bundle
           ? `Download the three-file FLUX.3 Image Klein Q4_K_M bundle (~${model.approxSize})? By downloading, you agree to the FLUX Kommunity License: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md. Ensure the models drive has at least ${model.approxSize} free.`
-          : `Download the four-file FLUX.1-schnell Q4_0 bundle (~${model.approxSize})? Make sure the models drive has at least ${model.approxSize} free.`,
+          : isFlux1DevBundle
+            ? `Download the four-file FLUX.1-dev Q4_0 bundle (~${model.approxSize})? The weights are for non-commercial, non-production use under the FLUX.1-dev license: https://huggingface.co/black-forest-labs/FLUX.1-dev/blob/main/LICENSE.md. Ensure the models drive has at least ${model.approxSize} free.`
+            : `Download the four-file FLUX.1-schnell Q4_0 bundle (~${model.approxSize})? Make sure the models drive has at least ${model.approxSize} free.`,
         confirmLabel: "Download",
       });
       if (!confirmed) return;
@@ -863,8 +887,9 @@ function ModelManager({
     const isCoreMLModel = modelInfo.format === "CoreML" || modelInfo.backendType === "apple-npu";
     const isFluxModel = String(modelInfo.format || "").startsWith("FLUX.");
     const isFlux3Model = modelInfo.format === "FLUX.3 Image Klein";
+    const isFlux1DevModel = modelInfo.format === "FLUX.1-dev";
     const loadConstraints = isFluxModel
-      ? { ...constraints, steps: isFlux3Model ? 16 : 4, cfgScale: 1, sampler: "euler" }
+      ? { ...constraints, steps: isFlux3Model ? 16 : isFlux1DevModel ? 20 : 4, cfgScale: 1, sampler: "euler" }
       : constraints;
     if (isFluxModel) setConstraints(loadConstraints);
     if (isFluxModel && constraints.backendType === "apple-npu") {

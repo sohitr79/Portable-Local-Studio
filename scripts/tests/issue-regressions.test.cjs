@@ -28,7 +28,7 @@ test("UI and startup messages use AI STUDIO branding", () => {
   assert.doesNotMatch(read("app/frontend/src/components/ModelManager.jsx"), /label:\s*"uncensored"/i);
 });
 
-test("FLUX.1-schnell bundles are validated and launched with separate components", () => {
+test("FLUX bundles are validated and launched with separate components", () => {
   const server = read("scripts/server/serve.cjs");
   const manager = read("app/frontend/src/components/ModelManager.jsx");
   const api = read("app/frontend/src/services/api.js");
@@ -46,18 +46,26 @@ test("FLUX.1-schnell bundles are validated and launched with separate components
   assert.match(server, /\/api\/download-flux-model/);
   assert.match(server, /t5xxl_fp8_e4m3fn\.safetensors/);
   assert.match(server, /flux1-schnell-Q4_0\.gguf/);
+  assert.match(server, /"flux1-dev-q4"/);
+  assert.match(server, /flux1-dev-Q4_0\.gguf/);
+  assert.match(server, /fluxModel\?\.variant === "1-dev"/);
   assert.match(manager, /startsWith\("FLUX\."\)/);
   assert.match(manager, /bundleId: "flux1-schnell-q4"/);
+  assert.match(manager, /bundleId: "flux1-dev-q4"/);
+  assert.match(manager, /non-commercial, non-production use/);
+  assert.match(manager, /FLUX\.1-dev\/blob\/main\/LICENSE\.md/);
+  assert.match(manager, /isFlux1DevModel \? 20/);
   assert.match(manager, /File \$\{status\.bundle\.current\}\/\$\{status\.bundle\.total\}/);
   assert.match(api, /export async function downloadFluxModel\(modelId\)/);
   assert.match(manager, /Compatible Backend Required/);
   assert.match(readme, /"variant": "schnell"/);
+  assert.match(readme, /FLUX\.1-dev Q4_0 \| Yes/);
   assert.match(server, /"flux3-klein-q4"/);
   assert.match(server, /"--llm", fluxModel\.llm/);
   assert.match(server, /"--vae-format", "flux2"/);
   assert.match(manager, /FLUX\.3 Image Klein Q4_K_M/);
   assert.match(manager, /FLUX Kommunity License/);
-  assert.match(manager, /isFlux3Model \? 16 : 4/);
+  assert.match(manager, /isFlux3Model \? 16 : isFlux1DevModel \? 20 : 4/);
 });
 
 test("text-to-image sends seed and sampling settings to sdapi", async () => {
