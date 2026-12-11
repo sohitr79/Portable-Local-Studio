@@ -1,5 +1,8 @@
 import React, { memo, useState, useRef, useCallback } from "react";
-import { Sparkles, Download, Copy, RefreshCw, Check, Sliders, Trash2, ImagePlus } from "lucide-react";
+import { Sparkles, Download, Copy, RefreshCw, Check, Sliders, Trash2, ImagePlus, PencilLine } from "lucide-react";
+import MaskEditor from "./MaskEditor";
+import { buildInpaintMask, createCanvas, hasProtectedPixels, prepareEditImage } from "../utils/faceMask";
+import { compositeProtectedRegion } from "../utils/faceComposite";
 import { 
   generateImage, 
   startServer, 
@@ -71,10 +74,17 @@ function Generator({
   const [isDecoding, setIsDecoding] = useState(false);
   const [selectedGalleryIndexes, setSelectedGalleryIndexes] = useState([]);
   const [baseImage, setBaseImage] = useState(null);
+  const [preparedBase, setPreparedBase] = useState(null);
+  const [editMode, setEditMode] = useState("inpaint");
+  const [faceLock, setFaceLock] = useState(true);
+  const [matchLighting, setMatchLighting] = useState(false);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const timerRef = useRef(null);
   const abortControllerRef = useRef(null);
   const hasRealGenerationStepRef = useRef(false);
+  const protectCanvasRef = useRef(null);
+  const isEditCapableModel = /kontext|klein/i.test(activeModel || "");
+  const editLongSide = Math.max(Number(constraints.width) || 512, Number(constraints.height) || 512);
 
   const handleEnhancePrompt = async () => {
     if (!prompt.trim() || isEnhancing || isGenerating) return;
@@ -169,9 +179,72 @@ function Generator({
 
   const handleClearBaseImage = () => setBaseImage(null);
 
+  React.useEffect(() => {
+    if (!baseImage) {
+      setPreparedBase(null);
+      return;
+    }
+    let cancelled = false;
+    prepareEditImage(baseImage, editLongSide)
+      .then((prepared) => { if (!cancelled) setPreparedBase(prepared); })
+      .catch((err) => {
+        if (cancelled) return;
+        setPreparedBase(null);
+        setErrorMsg(err.message || "Could not prepare the base image.");
+      });
+    return () => { cancelled = true; };
+  }, [baseImage, editLongSide]);
+
+  React.useEffect(() => {
+    if (editMode === "instruct" && !isEditCapableModel) setEditMode("inpaint");
+  }, [editMode, isEditCapableModel]);
+
+  const handleEditOutput = async () => {
+    if (!outputImage) return;
+    try {
+      const blob = await (await fetch(outputImage)).blob();
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read the generated image."));
+        reader.readAsDataURL(blob);
+      });
+      setErrorMsg(null);
+      setBaseImage(dataUrl);
+    } catch (err) {
+      setErrorMsg(err.message || "Could not use this image as the base image.");
+    }
+  };
+
   // Trigger main image generation process
   const handleGenerate = async () => {
     if (!prompt.trim()) return;
+    if (baseImage && !preparedBase) {
+      setErrorMsg("The base image is still being prepared. Please try again in a moment.");
+      return;
+    }
+
+    // Snapshot the protected area now so edits made while the backend restarts cannot shift it.
+    let editRequest = null;
+    if (baseImage && preparedBase) {
+      const { width, height, dataUrl } = preparedBase;
+      const liveProtect = protectCanvasRef.current;
+      let protectSnapshot = null;
+      if (hasProtectedPixels(liveProtect)) {
+        protectSnapshot = createCanvas(width, height);
+        protectSnapshot.getContext("2d").drawImage(liveProtect, 0, 0, width, height);
+      }
+      editRequest = {
+        image: dataUrl,
+        protectSnapshot,
+        options: {
+          mode: editMode,
+          width,
+          height,
+          mask: editMode === "inpaint" ? buildInpaintMask(protectSnapshot, width, height) : null,
+        },
+      };
+    }
 
     setErrorMsg(null);
     setIsRestartingBackend(true);
@@ -427,10 +500,21 @@ function Generator({
         negativePrompt,
         constraints,
         activeModel,
-        baseImage,
+        editRequest?.image || null,
         (prog) => setGenerationProgress((prev) => Math.max(prev, prog)),
-        abortControllerRef.current.signal
+        abortControllerRef.current.signal,
+        editRequest?.options || {}
       );
+
+      const applyFaceLock = Boolean(editRequest && faceLock && editRequest.protectSnapshot);
+      if (applyFaceLock) {
+        result.image = await compositeProtectedRegion(
+          editRequest.image,
+          result.image,
+          editRequest.protectSnapshot,
+          { matchLighting }
+        );
+      }
 
       if (timerRef.current) clearInterval(timerRef.current);
       setGenerationProgress(100);
@@ -448,8 +532,11 @@ function Generator({
         height: constraints.height,
         sampler: constraints.sampler,
         model: activeModel,
-        mode: baseImage ? "img2img" : "txt2img",
-        denoisingStrength: baseImage ? constraints.denoisingStrength : null,
+        mode: editRequest ? editRequest.options.mode : "txt2img",
+        denoisingStrength: editRequest && editRequest.options.mode !== "instruct" ? constraints.denoisingStrength : null,
+        outputWidth: editRequest ? editRequest.options.width : constraints.width,
+        outputHeight: editRequest ? editRequest.options.height : constraints.height,
+        faceLock: applyFaceLock,
         duration_sec: result.duration_sec,
         timestamp: new Date().toLocaleTimeString(),
       };
@@ -720,18 +807,71 @@ function Generator({
                 <div className="m3-text-field">
                   <label className="m3-text-field-label">Base Image (Optional)</label>
                   {baseImage ? (
-                    <div style={{ display: "flex", gap: "12px", alignItems: "center", padding: "12px", background: "var(--md-sys-color-surface-variant)", borderRadius: "var(--md-shape-corner-medium)", border: "1px solid var(--md-sys-color-outline-variant)" }}>
-                      <img src={baseImage} alt="Base" style={{ width: "64px", height: "64px", objectFit: "cover", borderRadius: "8px", flexShrink: 0 }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>Base image ready</div>
-                        <div style={{ fontSize: "0.75rem", color: "var(--md-sys-color-outline)" }}>
-                          The AI will redraw this image guided by your prompt.
+                    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                      <div style={{ display: "flex", gap: "12px", alignItems: "center", padding: "12px", background: "var(--md-sys-color-surface-variant)", borderRadius: "var(--md-shape-corner-medium)", border: "1px solid var(--md-sys-color-outline-variant)" }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>
+                            Base image ready{preparedBase ? ` (${preparedBase.width}x${preparedBase.height})` : ""}
+                          </div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--md-sys-color-outline)" }}>
+                            Edits keep the image's aspect ratio. Choose how the AI should change it.
+                          </div>
                         </div>
+                        <button type="button" className="m3-btn m3-btn-error" style={{ height: "34px", flexShrink: 0 }} onClick={handleClearBaseImage} disabled={isGenerating}>
+                          <Trash2 size={14} />
+                          <span>Remove</span>
+                        </button>
                       </div>
-                      <button type="button" className="m3-btn m3-btn-error" style={{ height: "34px", flexShrink: 0 }} onClick={handleClearBaseImage} disabled={isGenerating}>
-                        <Trash2 size={14} />
-                        <span>Remove</span>
-                      </button>
+
+                      <div className="edit-mode-group" role="radiogroup" aria-label="Edit mode">
+                        {[
+                          { id: "inpaint", title: "Keep face", hint: "Repaint everything except protected areas" },
+                          { id: "instruct", title: "Instruction edit", hint: isEditCapableModel ? "Describe the change" : "Needs a Kontext or Klein model" },
+                          { id: "img2img", title: "Restyle all", hint: "Redraw the whole image" },
+                        ].map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={editMode === option.id}
+                            className={`edit-mode-option ${editMode === option.id ? "active" : ""}`}
+                            onClick={() => setEditMode(option.id)}
+                            disabled={isGenerating || (option.id === "instruct" && !isEditCapableModel)}
+                          >
+                            <strong>{option.title}</strong>
+                            <span>{option.hint}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {editMode === "instruct" && (
+                        <div style={{ fontSize: "0.72rem", color: "var(--md-sys-color-outline)" }}>
+                          Write the prompt as an instruction, e.g. "change the jacket to a red leather jacket, keep the same face and pose".
+                        </div>
+                      )}
+
+                      {preparedBase && (editMode === "inpaint" || faceLock) ? (
+                        <MaskEditor
+                          imageSrc={preparedBase.dataUrl}
+                          width={preparedBase.width}
+                          height={preparedBase.height}
+                          protectCanvasRef={protectCanvasRef}
+                          disabled={isGenerating}
+                        />
+                      ) : !preparedBase ? (
+                        <div style={{ fontSize: "0.75rem", color: "var(--md-sys-color-outline)" }}>Preparing image...</div>
+                      ) : null}
+
+                      <label className="edit-toggle-row">
+                        <input type="checkbox" checked={faceLock} onChange={(e) => setFaceLock(e.target.checked)} disabled={isGenerating} />
+                        <span><strong>Face lock</strong> - paste the original protected area back after generation so the face stays identical</span>
+                      </label>
+                      {faceLock && (
+                        <label className="edit-toggle-row" style={{ paddingLeft: "22px" }}>
+                          <input type="checkbox" checked={matchLighting} onChange={(e) => setMatchLighting(e.target.checked)} disabled={isGenerating} />
+                          <span>Match lighting to the new image (slightly adjusts face colors)</span>
+                        </label>
+                      )}
                     </div>
                   ) : (
                     <label className="import-box" style={{ margin: 0, padding: "16px", cursor: isGenerating ? "not-allowed" : "pointer" }}>
@@ -745,15 +885,15 @@ function Generator({
                       <ImagePlus className="import-icon" />
                       <span style={{ fontWeight: 600 }}>Upload a base image</span>
                       <span style={{ fontSize: "0.75rem", color: "var(--md-sys-color-outline)", textAlign: "center" }}>
-                        Optional. Generate a new image based on one of your own.
+                        Optional. Edit a photo or generate a new image based on one of your own.
                       </span>
                     </label>
                   )}
 
-                  {baseImage && (
+                  {baseImage && editMode !== "instruct" && (
                     <div style={{ marginTop: "12px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", marginBottom: "4px" }}>
-                        <span>Transformation strength</span>
+                        <span>{editMode === "inpaint" ? "Repaint strength" : "Transformation strength"}</span>
                         <span>{constraints.denoisingStrength.toFixed(2)}</span>
                       </div>
                       <input
@@ -767,7 +907,9 @@ function Generator({
                         style={{ width: "100%" }}
                       />
                       <div style={{ fontSize: "0.72rem", color: "var(--md-sys-color-outline)", marginTop: "2px" }}>
-                        Lower = closer to your image; higher = more creative freedom. 0.7 is a good start.
+                        {editMode === "inpaint"
+                          ? "How much the unprotected areas change. 0.75-0.9 for new clothes or backgrounds."
+                          : "Lower = closer to your image; higher = more creative freedom. 0.7 is a good start."}
                       </div>
                     </div>
                   )}
@@ -804,7 +946,17 @@ function Generator({
                 disabled={isGenerating || !prompt.trim() || !activeModel}
               >
                 <Sparkles size={18} />
-                <span>{!activeModel ? "Select Model to Generate" : baseImage ? "Generate from Base Image" : "Generate Local Image"}</span>
+                <span>
+                  {!activeModel
+                    ? "Select Model to Generate"
+                    : baseImage
+                      ? editMode === "inpaint"
+                        ? "Edit Image (Keep Face)"
+                        : editMode === "instruct"
+                          ? "Apply Instruction Edit"
+                          : "Generate from Base Image"
+                      : "Generate Local Image"}
+                </span>
               </button>
             </div>
           </div>
@@ -953,6 +1105,12 @@ function Generator({
                   <Download size={16} />
                   <span>Save to USB</span>
                 </button>
+                {constraints.backendType !== "apple-npu" && constraints.backendType !== "openvino-npu" && (
+                  <button className="m3-btn m3-btn-tonal" onClick={handleEditOutput} title="Use this image as the base image for another edit">
+                    <PencilLine size={16} />
+                    <span>Edit this image</span>
+                  </button>
+                )}
               </div>
             </>
           )}

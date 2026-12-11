@@ -2285,6 +2285,104 @@ html[data-theme^="dark"] .m3-segment-item:hover:not(.active):not(.disabled) {
   flex: 1;
 }
 
+/* Identity-preserving edit: mode picker and protected-area mask editor */
+.edit-mode-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.edit-mode-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid var(--border-color);
+  border-radius: var(--md-shape-corner-medium);
+  background-color: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  cursor: pointer;
+  font: inherit;
+}
+
+.edit-mode-option.active {
+  border-color: var(--md-sys-color-primary);
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.edit-mode-option:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.edit-mode-option strong {
+  font-size: 0.8rem;
+}
+
+.edit-mode-option span {
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+.mask-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mask-editor-stage {
+  position: relative;
+  margin: 0 auto;
+  border-radius: var(--md-shape-corner-medium);
+  overflow: hidden;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background-color: var(--md-sys-color-surface-variant);
+}
+
+.mask-editor-image,
+.mask-editor-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.mask-editor-canvas {
+  opacity: 0.45;
+  touch-action: none;
+}
+
+.mask-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.mask-editor-toolbar .m3-btn {
+  height: 32px;
+  padding: 0 10px;
+}
+
+.mask-editor-brush {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 0.75rem;
+}
+
+.edit-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
 /* Models Grid and Lists */
 .models-grid {
   display: grid;

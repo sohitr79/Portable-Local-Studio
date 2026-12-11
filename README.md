@@ -33,6 +33,11 @@
   * [Windows Setup](#windows-setup)
   * [Linux Setup](#linux-setup)
   * [macOS Setup](#macos-setup)
+* [How to Use](#how-to-use)
+  * [Generate an image](#use-generate)
+  * [Edit a photo without changing the face](#use-keep-face)
+  * [Edit a photo with an instruction](#use-instruction-edit)
+  * [Tips for good edits](#use-edit-tips)
 * [Hardware Compatibility & Acceleration](#hardware-compatibility-acceleration)
 * [Troubleshooting & FAQ](#troubleshooting-faq)
 * [Building From Source](#building-from-source)
@@ -60,6 +65,7 @@ It unifies four major local AI capabilities into one high-performance desktop in
 *   **Integrated Model Manager:** Paste Hugging Face URLs to download weights directly, or drag-and-drop local weights to import them.
 *   **Live Performance Monitor:** Track CPU, RAM, GPU, and VRAM utilization in real-time directly inside the web UI.
 *   **Local Output Gallery:** Saves generated images side-by-side with prompt parameters and metadata JSON files.
+*   **Face-Preserving Photo Edits:** Change clothes, background, or style of a photo while the person's face stays exactly the same (offline face detection, editable mask, and face lock).
 
 ---
 
@@ -86,6 +92,7 @@ The app supports single-file local models plus FLUX.1-dev, FLUX.1-schnell, and F
 | SDXL checkpoints | Yes | `app/models/` | Supported as single-file checkpoints. Requires more RAM/VRAM than SD 1.5. |
 | Single-file SD/SDXL GGUF checkpoints | Limited | `app/models/` | Only complete single-file checkpoints are supported. |
 | FLUX.1-dev Q4_0 | Yes | `app/models/flux1-dev-q4/` | Download the four-file bundle from Model Manager (about 12.3 GB). FLUX.1-dev non-commercial license applies. |
+| FLUX.1 Kontext dev Q4_0 | Yes (editing) | `app/models/flux1-kontext-dev-q4/` | Instruction-based photo editing. Download the four-file bundle from Model Manager (about 12.3 GB). FLUX.1 [dev] non-commercial license applies. |
 | FLUX.1-schnell Q4_0 | Yes | `app/models/flux1-schnell-q4/` | Download the four-file bundle from Model Manager (about 12.2 GB). Requires substantial RAM/VRAM. |
 | FLUX.3 Image Klein Q4_K_M | Yes | `app/models/flux3-image-klein-q4/` | Download the three-file bundle from Model Manager (about 6.1 GB). FLUX Kommunity License applies. |
 | OpenVINO image model folders | Intel NPU only | `app/openvino-models/` | Download from the Model Manager after running the OpenVINO setup. |
@@ -111,6 +118,21 @@ Use filenames that match the files you downloaded. Restart or refresh Model Mana
 FLUX.3 Image Klein is available as a downloadable Model Manager bundle. It uses a quantized image model, Qwen3-VL 4B text encoder, and the FLUX.2 VAE, with the documented 16-step Euler settings. Downloading and using its weights is subject to the [FLUX Kommunity License](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md). Platform setup scripts update the image backend to a release with FLUX.3 support.
 
 FLUX.1-dev is available as a Q4_0 Model Manager bundle with matching CLIP-L, FP8 T5-XXL, and VAE files. It uses 20 Euler steps and CFG 1 by default. Its weights are licensed for non-commercial, non-production use under the [FLUX.1-dev Non-Commercial License](https://huggingface.co/black-forest-labs/FLUX.1-dev/blob/main/LICENSE.md); review that license for its content-filter and disclosure requirements before use.
+
+### Editing a photo while keeping the face
+
+Upload a base image, or click **Edit this image** under a generated result. The Generator then offers three edit modes. For step-by-step instructions, see [Edit a photo without changing the face](#use-keep-face).
+
+| Mode | What it does | Models |
+| :--- | :--- | :--- |
+| **Keep face** (default) | Repaints everything except the protected area, such as clothes, background, or hair. Uses a stable-diffusion.cpp inpaint mask. | Any SD 1.5 / SDXL / FLUX model |
+| **Instruction edit** | Sends the photo as a reference image and follows a written instruction, for example "change the jacket to red leather". | FLUX.1 Kontext dev, FLUX.3 Image Klein |
+| **Restyle all** | Classic image-to-image; the whole picture, including the face, is redrawn. | Any SD / FLUX model |
+
+- Faces are detected automatically and offline with MediaPipe BlazeFace (bundled in `app/dist/mediapipe`). The green overlay marks the protected area. Use the **Protect** / **Erase** brush to adjust it, for example to also keep hair or a necklace.
+- **Face lock** (on by default) pastes the original protected pixels back onto the result with a feathered edge, so the face stays pixel-identical. **Match lighting** slightly shifts the pasted face toward the new scene's tones.
+- Edits keep the base image's aspect ratio. The longest side follows the configured resolution, and both sides are snapped to multiples of 64.
+- On 8 GB GPUs (for example an RTX 3060 Ti), Keep face with SD 1.5/SDXL is fast. FLUX.1 Kontext streams weights from system RAM (`--offload-to-cpu`) and can take a few minutes per image.
 
 Known-good image models available from the Model Manager:
 
@@ -201,6 +223,61 @@ Ensure you have a modern web browser installed. Follow the quick guide below for
 
 ---
 
+## <a id="how-to-use"></a>🎯 How to Use
+
+### <a id="use-generate"></a>Generate an image
+
+1. Open **Model Manager** in the sidebar and click **Load** next to an image model. If you have none yet, download one from the library; **CyberRealistic V8** is a good start for photos of people.
+2. Go to **Image Generator**.
+3. Type a description in **Image Prompt**, for example `portrait of a woman in an office, natural light`. Optionally add things to avoid in **Negative Prompt**, for example `blurry, extra fingers, watermark`.
+4. Click **Generate Local Image**. The result appears on the right and is saved automatically to `app/outputs/`.
+5. Use **Copy**, **Save to USB**, or **Edit this image** under the result. Earlier results are listed in **Recent Outputs Gallery**.
+
+Resolution, steps, sampler, and seed are set in **Settings**.
+
+### <a id="use-keep-face"></a>Edit a photo without changing the face
+
+Use this to change clothes, background, hairstyle, or setting while the person stays recognizable.
+
+1. Load an image model (any SD 1.5, SDXL, or FLUX model works).
+2. In **Image Generator**, either:
+   - click **Upload a base image** and pick a PNG, JPG, or WEBP photo, or
+   - click **Edit this image** under a result you just generated.
+3. Keep the edit mode on **Keep face** (the default).
+4. Check the green overlay on the photo. Faces are detected automatically; green means "keep unchanged".
+   - **Protect** brush: paint extra areas to keep, such as hair, glasses, a necklace, or hands.
+   - **Erase** brush: remove protection from areas you want changed.
+   - **Brush** slider: change the brush size.
+   - **Auto-detect**: run face detection again. The 🗑 button clears the whole mask.
+   - If the status says *No face found* (for example in small, far-away faces), paint over the face with the **Protect** brush.
+5. Write a prompt that describes the **whole new picture**, not only the change. For example: `a woman wearing a red leather jacket, city street background`.
+6. Set **Repaint strength**: about `0.75`–`0.9` for new clothes or backgrounds, about `0.4`–`0.6` for subtle changes.
+7. Leave **Face lock** checked. It pastes the original face back after generation, so the face stays pixel-identical. Turn on **Match lighting** if the face looks too bright or dark for the new scene.
+8. Click **Edit Image (Keep Face)**. The output keeps the photo's aspect ratio.
+9. To keep refining, click **Edit this image** on the new result and repeat. The face stays the same across edits.
+
+### <a id="use-instruction-edit"></a>Edit a photo with an instruction
+
+Instruction editing lets you describe only the change ("make the jacket red") instead of the whole picture. It needs an edit-capable model.
+
+1. In **Model Manager**, download and load **FLUX.1 Kontext dev Q4_0** (about 12.3 GB, non-commercial license) or **FLUX.3 Image Klein Q4_K_M** (about 6.1 GB).
+2. In **Image Generator**, upload a base image or click **Edit this image**.
+3. Select **Instruction edit**. The option is disabled until a Kontext or Klein model is loaded.
+4. Write the prompt as an instruction, for example: `change the jacket to a red leather jacket, keep the same face and pose`.
+5. Keep **Face lock** checked and confirm that the face is covered in green, so the original face is restored after the edit.
+6. Click **Apply Instruction Edit**. On 8 GB GPUs, Kontext can take a few minutes per image.
+
+### <a id="use-edit-tips"></a>Tips for good edits
+
+- **Restyle all** redraws the entire image, including the face. Use it only when you want a new look for everything.
+- Make the protected area slightly larger than the face (include the hairline and chin). Very tight masks can leave a visible seam.
+- If the neck or shoulders look mismatched after a big change, erase protection below the chin so the model can blend it.
+- Photos where the face is large and facing the camera give the best results. Very small faces may need manual masking.
+- For people photos, use realistic models such as **CyberRealistic V8** or **Juggernaut XL**. Stylized models change skin and lighting more.
+- Keep the same **seed** (in **Settings**) to compare different prompts or strengths on the same edit.
+
+---
+
 ## <a id="hardware-compatibility-acceleration"></a>🖥️ Hardware Compatibility & Acceleration
 
 ### Windows
@@ -277,6 +354,16 @@ Ensure you have a modern web browser installed. Follow the quick guide below for
 <details>
   <summary><strong> Windows exits with code <code>3221225501</code> (0xC000001D)</strong></summary>
   <p>This is an illegal CPU instruction from an older machine-specific Windows backend build; it is not evidence that the model or RTX GPU is unsupported. Rerun <code>scripts/setup/setup.ps1</code> to replace the CPU/CUDA binaries with runtime-dispatched builds and install the matching CUDA 12.8 runtime. The corrected CUDA package includes Blackwell targets for RTX 50-series GPUs.</p>
+</details>
+
+<details>
+  <summary><strong> Photo edit: "No face found" or the face still changes</strong></summary>
+  <p>Face detection works best on faces that are reasonably large and facing the camera. If no face is detected, paint over the face (and hairline) with the <strong>Protect</strong> brush before generating. Make sure <strong>Face lock</strong> is checked; it restores the original pixels of every green area after generation. If you use <strong>Restyle all</strong>, the whole image is redrawn and only Face lock keeps the face. See <a href="#use-keep-face">Edit a photo without changing the face</a>.</p>
+</details>
+
+<details>
+  <summary><strong> Photo edit: visible edge around the face</strong></summary>
+  <p>Enlarge the protected area slightly with the <strong>Protect</strong> brush so the edge falls on hair or background instead of skin, turn on <strong>Match lighting</strong>, or lower <strong>Repaint strength</strong> so the new image stays closer to the original lighting.</p>
 </details>
 
 <details>

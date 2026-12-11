@@ -895,10 +895,14 @@ export async function listOpenVinoModels() {
   return await readJsonResponse(res, "The local server returned invalid OpenVINO model data.");
 }
 
-// Generate image (T2I / I2I)
+// Generate image (T2I / I2I / protected inpaint / instruction edit)
 // Handles API calls to sd-server. If the server is unreachable or returns an error,
 // we surface that error to the UI instead of silently returning a fake placeholder.
-export async function generateImage(prompt, negativePrompt, constraints, activeModelName, inputImageBase64, onProgress, signal) {
+// editOptions: { mode: "img2img" | "inpaint" | "instruct", mask, width, height }
+//   inpaint  -> /sdapi/v1/img2img with a mask (white = repaint, black = keep)
+//   instruct -> /sdapi/v1/txt2img with the base image as a reference (extra_images) for
+//               edit-capable models such as FLUX.1 Kontext or FLUX.3 Klein.
+export async function generateImage(prompt, negativePrompt, constraints, activeModelName, inputImageBase64, onProgress, signal, editOptions = {}) {
   console.log("Initiating image generation:", { prompt, negativePrompt, constraints, activeModelName });
   const startTime = Date.now();
 
@@ -958,14 +962,18 @@ export async function generateImage(prompt, negativePrompt, constraints, activeM
 
   // Use the sdapi endpoints for both modes. The OpenAI-compatible endpoint
   // ignores native generation fields such as seed, steps, CFG, and sampler.
-  const isImg2Img = !!payload.image;
+  const editMode = payload.image ? (editOptions.mode || "img2img") : null;
+  const isImg2Img = editMode === "img2img" || editMode === "inpaint";
+  const outputWidth = (payload.image && editOptions.width) || payload.width;
+  const outputHeight = (payload.image && editOptions.height) || payload.height;
+  const stripDataUrl = (value) => String(value).replace(/^data:[^;]+;base64,/, "");
   let endpoint = `${baseUrl}/sdapi/v1/txt2img`;
 
   let genBody = {
     prompt:           payload.prompt,
     negative_prompt:  payload.negative_prompt || "",
-    width:            payload.width,
-    height:           payload.height,
+    width:            outputWidth,
+    height:           outputHeight,
     steps:            payload.steps,
     cfg_scale:        payload.cfg_scale,
     seed:             payload.seed,
@@ -973,9 +981,13 @@ export async function generateImage(prompt, negativePrompt, constraints, activeM
     batch_size:       1,
   };
 
+  if (editMode === "instruct") {
+    genBody.extra_images = [stripDataUrl(payload.image)];
+  }
+
   // img2img extra fields
   if (isImg2Img) {
-    const initBase64 = String(payload.image).replace(/^data:[^;]+;base64,/, "");
+    const initBase64 = stripDataUrl(payload.image);
     endpoint = `${baseUrl}/sdapi/v1/img2img`;
     genBody = {
       init_images:        [initBase64],
@@ -985,8 +997,8 @@ export async function generateImage(prompt, negativePrompt, constraints, activeM
       steps:              payload.steps,
       cfg_scale:          payload.cfg_scale,
       seed:               payload.seed,
-      width:              payload.width,
-      height:             payload.height,
+      width:              outputWidth,
+      height:             outputHeight,
       sampler_name:       payload.sampler || "euler_a",
       sample_method:      payload.sampler || "euler_a",
       batch_size:         1,
@@ -994,6 +1006,10 @@ export async function generateImage(prompt, negativePrompt, constraints, activeM
       send_images:        true,
       save_images:        false,
     };
+    if (editMode === "inpaint" && editOptions.mask) {
+      genBody.mask = stripDataUrl(editOptions.mask);
+      genBody.inpainting_mask_invert = 0;
+    }
   }
 
   // Attempt real HTTP call

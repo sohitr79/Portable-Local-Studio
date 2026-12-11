@@ -125,6 +125,69 @@ test("text-to-image sends seed and sampling settings to sdapi", async () => {
   }
 });
 
+test("face-preserving edits send a mask or reference image at the base image size", async () => {
+  const calls = [];
+  const originalFetch = global.fetch;
+  const originalWindow = global.window;
+  global.window = { location: { protocol: "http:" } };
+  global.fetch = async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        images: ["iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nWQAAAAASUVORK5CYII="],
+      }),
+    };
+  };
+
+  try {
+    const moduleUrl = `${pathToFileURL(path.join(root, "app/frontend/src/services/api.js")).href}?edit-regression-test`;
+    const { generateImage } = await import(moduleUrl);
+    const constraints = { width: 512, height: 512, steps: 20, cfgScale: 7, seed: 1, sampler: "euler_a", denoisingStrength: 0.8 };
+    const base = "data:image/png;base64,BASE";
+
+    await generateImage("red jacket", "", constraints, "model.safetensors", base, null, undefined,
+      { mode: "inpaint", mask: "data:image/png;base64,MASK", width: 384, height: 512 });
+    await generateImage("make the jacket red", "", constraints, "flux1-kontext-dev-q4", base, null, undefined,
+      { mode: "instruct", width: 384, height: 512 });
+
+    assert.equal(calls[0].url, "/sdapi/v1/img2img");
+    assert.deepEqual(calls[0].body.init_images, ["BASE"]);
+    assert.equal(calls[0].body.mask, "MASK");
+    assert.equal(calls[0].body.inpainting_mask_invert, 0);
+    assert.equal(calls[0].body.denoising_strength, 0.8);
+    assert.deepEqual([calls[0].body.width, calls[0].body.height], [384, 512]);
+
+    assert.equal(calls[1].url, "/sdapi/v1/txt2img");
+    assert.deepEqual(calls[1].body.extra_images, ["BASE"]);
+    assert.equal(calls[1].body.init_images, undefined);
+    assert.deepEqual([calls[1].body.width, calls[1].body.height], [384, 512]);
+  } finally {
+    global.fetch = originalFetch;
+    global.window = originalWindow;
+  }
+});
+
+test("edit size keeps the base image aspect ratio on a 64px grid", async () => {
+  const { computeEditSize } = await import(pathToFileURL(path.join(root, "app/frontend/src/utils/faceMask.js")).href);
+  assert.deepEqual(computeEditSize(1200, 1600, 512), { width: 384, height: 512 });
+  assert.deepEqual(computeEditSize(1920, 1080, 1024), { width: 1024, height: 576 });
+  assert.deepEqual(computeEditSize(30, 3000, 512), { width: 64, height: 512 });
+});
+
+test("FLUX.1 Kontext bundle launches as an offloaded edit model", () => {
+  const server = read("scripts/server/serve.cjs");
+  const manager = read("app/frontend/src/components/ModelManager.jsx");
+  assert.match(server, /"flux1-kontext-q4"/);
+  assert.match(server, /variant: "1-kontext"/);
+  assert.match(server, /manifest\.variant === "1-kontext"/);
+  assert.match(server, /fluxModel\?\.variant === "1-kontext"[\s\S]*?"--offload-to-cpu"/);
+  assert.match(server, /"\.wasm": "application\/wasm"/);
+  assert.match(manager, /bundleId: "flux1-kontext-q4"/);
+  assert.match(manager, /FLUX\.1-Kontext-dev\/blob\/main\/LICENSE\.md/);
+});
+
 test("slow image generation has no fixed proxy timeout and blocks destructive restarts", () => {
   const server = read("scripts/server/serve.cjs");
   assert.match(server, /function proxyImageBackendRequest[\s\S]*?timeout:\s*0/);

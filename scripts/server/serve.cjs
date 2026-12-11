@@ -4603,6 +4603,17 @@ async function startBackend(settings = {}) {
             "--vae-format", "flux",
             "--clip-on-cpu",
           ]
+        : fluxModel?.variant === "1-kontext"
+        ? [
+            // Reference-image editing doubles the image tokens, so stream weights from RAM on 8 GB GPUs.
+            "--diffusion-model", fluxModel.diffusionModel,
+            "--clip_l", fluxModel.clipL,
+            "--t5xxl", fluxModel.t5xxl,
+            "--vae", fluxModel.vae,
+            "--vae-format", "flux",
+            "--clip-on-cpu",
+            "--offload-to-cpu",
+          ]
         : fluxModel
         ? [
             "--diffusion-model", fluxModel.diffusionModel,
@@ -4929,6 +4940,41 @@ const FLUX_MODEL_BUNDLES = {
       type: "flux",
       variant: "1-dev",
       diffusion_model: "flux1-dev-Q4_0.gguf",
+      clip_l: "clip_l.safetensors",
+      t5xxl: "t5xxl_fp8_e4m3fn.safetensors",
+      vae: "ae.safetensors",
+    },
+  },
+  "flux1-kontext-q4": {
+    name: "FLUX.1 Kontext dev Q4_0",
+    folder: "flux1-kontext-dev-q4",
+    totalSizeBytes: 12272721332,
+    files: [
+      {
+        filename: "flux1-kontext-dev-Q4_0.gguf",
+        sizeBytes: 6797337888,
+        url: "https://huggingface.co/QuantStack/FLUX.1-Kontext-dev-GGUF/resolve/2d083027732f81e5548620b57ac47da22d30aa5a/flux1-kontext-dev-Q4_0.gguf",
+      },
+      {
+        filename: "clip_l.safetensors",
+        sizeBytes: 246144152,
+        url: "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5/clip_l.safetensors",
+      },
+      {
+        filename: "t5xxl_fp8_e4m3fn.safetensors",
+        sizeBytes: 4893934904,
+        url: "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5/t5xxl_fp8_e4m3fn.safetensors",
+      },
+      {
+        filename: "ae.safetensors",
+        sizeBytes: 335304388,
+        url: "https://huggingface.co/foxmail/flux_vae/resolve/255c674b959a762476b6e074d87e29c3fae2a3ea/ae.safetensors",
+      },
+    ],
+    manifest: {
+      type: "flux",
+      variant: "1-kontext",
+      diffusion_model: "flux1-kontext-dev-Q4_0.gguf",
       clip_l: "clip_l.safetensors",
       t5xxl: "t5xxl_fp8_e4m3fn.safetensors",
       vae: "ae.safetensors",
@@ -5573,6 +5619,7 @@ const MIME = {
   ".jpg":  "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml",
   ".ico":  "image/x-icon", ".json": "application/json", ".wav": "audio/wav", ".txt": "text/plain",
   ".woff2":"font/woff2", ".woff": "font/woff", ".ttf": "font/ttf",
+  ".wasm": "application/wasm",
 };
 
 function isModelFile(filename) {
@@ -5621,7 +5668,7 @@ function getFluxModelConfig(modelPath) {
     const manifestPath = path.join(modelPath, "flux-model.json");
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
     if (manifest.type !== "flux") return null;
-    const components = manifest.variant === "schnell" || manifest.variant === "1-dev"
+    const components = manifest.variant === "schnell" || manifest.variant === "1-dev" || manifest.variant === "1-kontext"
       ? {
           diffusionModel: manifest.diffusion_model,
           clipL: manifest.clip_l,
@@ -5786,10 +5833,16 @@ function getModelInfo(filename) {
         size: formatBytes(dirSize),
         format: fluxModel.variant === "3-klein"
           ? "FLUX.3 Image Klein"
-          : fluxModel.variant === "1-dev"
-            ? "FLUX.1-dev"
-            : "FLUX.1-schnell",
-        backendType: fluxModel.variant === "3-klein" ? "flux3" : fluxModel.variant === "1-dev" ? "flux1-dev" : "flux",
+          : fluxModel.variant === "1-kontext"
+            ? "FLUX.1 Kontext dev"
+            : fluxModel.variant === "1-dev"
+              ? "FLUX.1-dev"
+              : "FLUX.1-schnell",
+        backendType: fluxModel.variant === "3-klein"
+          ? "flux3"
+          : fluxModel.variant === "1-kontext"
+            ? "flux1-kontext"
+            : fluxModel.variant === "1-dev" ? "flux1-dev" : "flux",
       };
     }
     return {
